@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -16,9 +16,10 @@ def get_product_service(db: AsyncSession = Depends(get_db)) -> ProductService:
 
 @router.get("", response_model=list[ProductResponse])
 async def list_products(
+    category: str | None = Query(default=None),
     service: ProductService = Depends(get_product_service),
 ) -> list[ProductResponse]:
-    return await service.list_active_products()
+    return await service.list_active_products(category_slug=category)
 
 
 @router.get("/{slug}", response_model=ProductResponse)
