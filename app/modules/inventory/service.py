@@ -1,0 +1,31 @@
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.inventory.models import InventoryMovement
+from app.modules.products.models import Product
+
+class InventoryService:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+    
+    async def record_order_purchase(
+        self,
+        *,
+        product: Product,
+        order_id: UUID,
+        quantity: int
+    ) -> InventoryMovement:
+        movement = InventoryMovement(
+            product_id=product.id,
+            order_id=order_id,
+            movement_type="order_purchase",
+            quantity_delta=-quantity,
+            stock_after=product.stock_quantity,
+            reason="Checkout order purchase",
+        )
+
+        self.db.add(movement)
+        await self.db.flush()
+
+        return movement

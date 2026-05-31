@@ -1,5 +1,8 @@
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 
 from app.modules.categories.models import Category
 from app.modules.products.models import Product
@@ -42,3 +45,20 @@ class ProductRepository:
         )
 
         return result.scalar_one_or_none()
+    
+    
+    async def get_products_by_ids_for_update(
+        self,
+        product_ids: list[UUID]
+    ) -> list[Product]:
+        if not product_ids:
+            return []
+        
+        result = await self.db.execute(
+            select(Product)
+            .where(Product.id.in_(product_ids))
+            .order_by(Product.id.asc())
+            .with_for_update()
+        )
+
+        return list(result.scalars().all())

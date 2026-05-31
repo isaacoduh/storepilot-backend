@@ -17,6 +17,8 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.modules.users.models import User  # noqa: F401
+
 
 
 class Order(Base):
