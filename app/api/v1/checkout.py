@@ -17,6 +17,7 @@ from app.modules.products.repository import ProductRepository
 from app.modules.store_settings.repository import StoreSettingsRepository
 from app.modules.payments.repository import PaymentRepository
 from app.modules.payments.service import PaymentError, PaymentService
+from app.services.email import EmailService
 
 
 router = APIRouter(prefix="/checkout", tags=["checkout"])
@@ -39,6 +40,7 @@ def get_payment_service(db: AsyncSession = Depends(get_db)) -> PaymentService:
         product_repository=ProductRepository(db),
         payment_repository=PaymentRepository(db),
         inventory_service=InventoryService(db),
+        email_service=EmailService(),
     )
 
 

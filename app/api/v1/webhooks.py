@@ -11,6 +11,7 @@ from app.modules.payments.service import (
     StripeWebhookVerificationError,
 )
 from app.modules.products.repository import ProductRepository
+from app.services.email import EmailService
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
@@ -20,7 +21,8 @@ def get_payment_service(db: AsyncSession = Depends(get_db)) -> PaymentService:
         order_repository=OrderRepository(db),
         product_repository=ProductRepository(db),
         payment_repository=PaymentRepository(db),
-        inventory_service=InventoryService(db)
+        inventory_service=InventoryService(db),
+        email_service=EmailService(),
     )
 
 

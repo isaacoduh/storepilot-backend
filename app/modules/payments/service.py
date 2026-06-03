@@ -21,6 +21,7 @@ from app.modules.payments.utils import (
     string_or_none,
 )
 from app.modules.products.repository import ProductRepository
+from app.services.email import EmailService
 
 logger = logging.getLogger(__name__)
 
@@ -42,13 +43,15 @@ class PaymentService:
         order_repository: OrderRepository,
         product_repository: ProductRepository,
         payment_repository: PaymentRepository,
-        inventory_service: InventoryService
+        inventory_service: InventoryService,
+        email_service: EmailService | None = None,
     ):
         self.db = db
         self.order_repository = order_repository
         self.product_repository = product_repository
         self.payment_repository = payment_repository
-        self.invetory_service = inventory_service
+        self.inventory_service = inventory_service
+        self.email_service = email_service or EmailService()
     
     
     async def create_checkout_session(self, order_id: UUID) -> dict[str, str]:
@@ -146,6 +149,8 @@ class PaymentService:
         event_id = event_payload["id"]
         event_type = event_payload["type"]
 
+        completed_order: Order | None = None
+
         async with self.db.begin():
             stored_event = await self.payment_repository.ensure_webhook_event_for_processing(
                 stripe_event_id=event_id,
@@ -157,19 +162,27 @@ class PaymentService:
                 return {"received": True}
             
             if event_type == "checkout.session.completed":
-                await self._handle_checkout_session_completed(event_payload)
+                completed_order = await self._handle_checkout_session_completed(event_payload)
             elif event_type == "checkout.session.expired":
                 await self._handle_checkout_session_expired(event_payload)
             else:
                 logger.info("Ignoring Stripe event type %s", event_type)
 
             await self.payment_repository.mark_webhook_event_processed(stored_event)
-    
+
+        if completed_order is not None:
+            try:
+                await self.email_service.send_order_confirmation(completed_order)
+            except Exception:
+                logger.exception(
+                    "Failed to send order confirmation email for %s",
+                    completed_order.order_number,
+                )
 
         return {"received": True}
     
 
-    async def _handle_checkout_session_completed(self, event: dict) -> None:
+    async def _handle_checkout_session_completed(self, event: dict) -> Order | None:
         session = event["data"]["object"]
         session_id = session["id"]
 
@@ -179,17 +192,17 @@ class PaymentService:
 
         if order is None:
             logger.warning("Stripe session completed for unknown session %s", session_id)
-            return
+            return None
 
         if order.payment_status == "paid":
-            return
+            return None
 
         if order.order_status in {"cancelled", "refunded"}:
             logger.warning(
                 "Stripe session completed for non-payable order %s",
                 order.order_number,
             )
-            return
+            return None
         
         order.payment_status = "paid"
         order.order_status = "confirmed"
@@ -197,6 +210,8 @@ class PaymentService:
         order.placed_at = datetime.now(UTC)
 
         await self.db.flush()
+
+        return order
 
     
     async def _handle_checkout_session_expired(self, event: dict) -> None:
@@ -231,7 +246,7 @@ class PaymentService:
     async def _restore_order_stock(self, order: Order) -> None:
         product_ids = [item.product_id for item in order.items]
 
-        if any(product_ids is None for product_id in product_ids):
+        if any(product_id is None for product_id in product_ids):
             raise RuntimeError(f"Order {order.order_number} has deleted product snapshots.")
         
         products = await self.product_repository.get_products_by_ids_for_update(
@@ -249,7 +264,7 @@ class PaymentService:
             
             product.stock_quantity += item.quantity
 
-            await self.invetory_service.record_order_cancelled(
+            await self.inventory_service.record_order_cancelled(
                 product=product,
                 order_id=order.id,
                 quantity=item.quantity    

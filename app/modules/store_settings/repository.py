@@ -14,3 +14,12 @@ class StoreSettingsRepository:
         )
 
         return result.scalars().first()
+
+    async def get_store_settings_for_update(self) -> StoreSettings | None:
+        result = await self.db.execute(
+            select(StoreSettings)
+            .order_by(StoreSettings.created_at.asc())
+            .with_for_update()
+        )
+
+        return result.scalars().first()

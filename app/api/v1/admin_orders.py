@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,6 +20,9 @@ from app.modules.orders.service import (
 )
 from app.modules.products.repository import ProductRepository
 from app.modules.users.models import User
+from app.services.email import EmailService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/admin/orders",
@@ -87,8 +91,20 @@ async def update_admin_order_status(
     _: User = Depends(require_admin),
 ) -> AdminOrderResponse:
     try:
+        existing_order = await service.get_admin_order(order_id)
+        previous_status = existing_order.order_status
         order = await service.update_order_status(order_id, request.status)
         await db.commit()
+
+        if order.order_status != previous_status:
+            try:
+                await EmailService().send_order_status_update(order)
+            except Exception:
+                logger.exception(
+                    "Failed to send order status email for %s",
+                    order.order_number,
+                )
+
         return build_admin_order_response(order)
     except OrderAdminError as error:
         await db.rollback()
