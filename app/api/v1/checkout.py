@@ -6,6 +6,8 @@ from app.modules.checkout.schemas import (
     CheckoutPreviewResponse,
     CheckoutRequest,
     CheckoutResponse,
+    StripeCheckoutSessionRequest,
+    StripeCheckoutSessionResponse,
 )
 from app.modules.checkout.service import CheckoutError, CheckoutService
 from app.modules.coupons.repository import CouponRepository
@@ -13,6 +15,9 @@ from app.modules.inventory.service import InventoryService
 from app.modules.orders.repository import OrderRepository
 from app.modules.products.repository import ProductRepository
 from app.modules.store_settings.repository import StoreSettingsRepository
+from app.modules.payments.repository import PaymentRepository
+from app.modules.payments.service import PaymentError, PaymentService
+
 
 router = APIRouter(prefix="/checkout", tags=["checkout"])
 
@@ -24,6 +29,15 @@ def get_checkout_service(db: AsyncSession = Depends(get_db)) -> CheckoutService:
         coupon_repository=CouponRepository(db),
         order_repository=OrderRepository(db),
         store_settings_repository=StoreSettingsRepository(db),
+        inventory_service=InventoryService(db),
+    )
+
+def get_payment_service(db: AsyncSession = Depends(get_db)) -> PaymentService:
+    return PaymentService(
+        db=db,
+        order_repository=OrderRepository(db),
+        product_repository=ProductRepository(db),
+        payment_repository=PaymentRepository(db),
         inventory_service=InventoryService(db),
     )
 
@@ -64,3 +78,15 @@ async def preview_checkout(
             detail["product_id"] = str(error.product_id)
 
         raise HTTPException(status_code=error.status_code, detail=detail) from error
+
+
+@router.post("/stripe-session", response_model=StripeCheckoutSessionResponse)
+async def create_stripe_checkout_session(
+    request: StripeCheckoutSessionRequest,
+    service: PaymentService = Depends(get_payment_service)
+) -> StripeCheckoutSessionResponse:
+    try:
+        result = await service.create_checkout_session(request.order_id)
+        return StripeCheckoutSessionResponse(**result)
+    except PaymentError as error:
+        raise HTTPException(status_code=error.status_code, detail={"code": error.code, "message": error.message}) from error

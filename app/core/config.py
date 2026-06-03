@@ -23,5 +23,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    stripe_secret_key: str | None = None
+    stripe_webhook_secret: str | None = None
+    stripe_success_url: str = "http://localhost:3000/orders/{order_number}?email={customer_email}"
+    stripe_cancel_url: str = "http://localhost:3000/cart"
+    stripe_checkout_expires_minutes: int = 30
+
 
 settings = Settings()

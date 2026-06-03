@@ -1,3 +1,4 @@
+from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -16,6 +17,29 @@ class OrderRepository:
         self.db.add_all(items)
         await self.db.flush()
         return items
+    
+    async def get_order_by_id_for_update(self, order_id: UUID) -> Order | None:
+        result = await self.db.execute(
+            select(Order)
+            .options(selectinload(Order.items))
+            .where(Order.id == order_id)
+            .with_for_update()
+        )
+
+        return result.scalar_one_or_none()
+    
+    async def get_order_by_stripe_checkout_session_id_for_update(
+        self,
+        stripe_checkout_session_id: str,
+    ) -> Order | None:
+        result = await self.db.execute(
+            select(Order)
+            .options(selectinload(Order.items))
+            .where(Order.stripe_checkout_session_id == stripe_checkout_session_id)
+            .with_for_update()
+        )
+        
+        return result.scalar_one_or_none()
     
     async def get_order_by_number_and_email(
         self,

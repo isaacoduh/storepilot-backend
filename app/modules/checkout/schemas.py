@@ -70,3 +70,12 @@ class CheckoutPreviewResponse(BaseModel):
     tax_total: Decimal = Field(decimal_places=2)
     grand_total: Decimal = Field(decimal_places=2)
     items: list[CheckoutItemResponse]
+
+
+class StripeCheckoutSessionRequest(BaseModel):
+    order_id: UUID
+
+
+class StripeCheckoutSessionResponse(BaseModel):
+    checkout_url: str
+    stripe_checkout_session_id: str
