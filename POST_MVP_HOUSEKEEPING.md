@@ -7,22 +7,21 @@ Track items that are intentionally deferred during MVP delivery but should be re
 ### Stripe Checkout session reuse
 
 Current behavior:
-- `POST /api/v1/checkout/stripe-session` can create a new Stripe Checkout Session for an unpaid pending order even if `stripe_checkout_session_id` already exists.
+- `POST /api/v1/checkout/stripe-session` rejects creating a second Stripe Checkout Session when an unpaid pending order already has `stripe_checkout_session_id`.
 
 Why acceptable for MVP:
 - Orders are canonical locally.
 - Payment is finalized only by webhook.
 - Expired sessions cancel the order and restore stock.
-- Paid orders reject new session creation because `payment_status != unpaid`.
+- Duplicate session creation is guarded.
 
 Post-MVP improvement:
 - If `stripe_checkout_session_id` exists, retrieve the Stripe session.
 - If it is still open, return the existing Checkout URL.
-- If it is expired, reject or create a new local order instead of reusing the old order.
-- Avoid multiple active Stripe sessions for the same order.
+- If it is expired, guide the customer to create a fresh order/cart checkout.
 
 Priority:
-- Medium
+- Low
 
 ### Webhook event retention
 
