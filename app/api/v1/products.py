@@ -3,7 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.modules.products.repository import ProductRepository
-from app.modules.products.schemas import ProductResponse
+from app.modules.products.schemas import (
+    ProductLookupRequest,
+    ProductLookupResponse,
+    ProductResponse,
+)
 from app.modules.products.service import ProductService
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -36,3 +40,11 @@ async def get_product(
         )
 
     return product
+
+@router.post("/lookup", response_model=list[ProductLookupResponse])
+async def lookup_products(
+    request: ProductLookupRequest,
+    service: ProductService = Depends(get_product_service),
+) -> list[ProductLookupResponse]:
+    return await service.lookup_active_products_by_ids(request.product_ids)
+

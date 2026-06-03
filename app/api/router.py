@@ -5,6 +5,8 @@ from app.api.v1.products import router as products_router
 from app.api.v1.categories import router as categories_router
 from app.api.v1.store_settings import router as store_settings_router
 from app.api.v1.checkout import router as checkout_router
+from app.api.v1.orders import router as orders_router
+
 
 
 api_router = APIRouter()
@@ -13,3 +15,5 @@ api_router.include_router(products_router, prefix="/v1")
 api_router.include_router(categories_router, prefix="/v1")
 api_router.include_router(store_settings_router, prefix="/v1")
 api_router.include_router(checkout_router, prefix="/v1")
+api_router.include_router(orders_router, prefix="/v1")
+

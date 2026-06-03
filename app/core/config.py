@@ -11,6 +11,10 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://storepilot:storepilot@db:5432/storepilot"
     alembic_database_url: str = "postgresql+psycopg://storepilot:storepilot@db:5432/storepilot"
+    cors_allowed_origins: list[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
 
     model_config = SettingsConfigDict(
         env_file=".env",

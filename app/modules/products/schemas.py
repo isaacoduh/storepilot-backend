@@ -25,3 +25,21 @@ class ProductResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class ProductLookupRequest(BaseModel):
+    product_ids: list[UUID] = Field(min_length=1)
+
+
+class ProductLookupResponse(BaseModel):
+    id: UUID
+    name: str
+    slug: str
+    sku: str
+    price: Decimal = Field(decimal_places=2)
+    currency: str
+    stock_quantity: int
+    image_url: str | None
+    is_active: bool
+    unit: str
+
+    model_config = ConfigDict(from_attributes=True)

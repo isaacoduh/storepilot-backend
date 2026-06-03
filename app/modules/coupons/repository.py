@@ -15,3 +15,10 @@ class CouponRepository:
         )
 
         return result.scalar_one_or_none()
+    
+    async def get_coupon_by_code(self, code: str) -> Coupon | None:
+        result = await self.db.execute(
+            select(Coupon).where(Coupon.code == code.upper())
+        )
+
+        return result.scalar_one_or_none()

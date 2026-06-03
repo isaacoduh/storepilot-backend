@@ -20,6 +20,8 @@ from app.modules.orders.repository import OrderRepository
 from app.modules.products.models import Product
 from app.modules.products.repository import ProductRepository
 from app.modules.store_settings.repository import StoreSettingsRepository
+from app.modules.checkout.schemas import CheckoutPreviewResponse
+
 
 MONEY = Decimal("0.01")
 
@@ -29,6 +31,20 @@ class CheckoutError(Exception):
     code: str
     message: str
     product_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class CheckoutCalculation:
+    currency: str
+    subtotal: Decimal
+    discount_total: Decimal
+    shipping_total: Decimal
+    tax_total: Decimal
+    grand_total: Decimal
+    items: list[CheckoutItemResponse]
+    products_by_id: dict[UUID, Product]
+    quantities: dict[UUID, int]
+    coupon: Coupon | None
 
 
 class CheckoutService:
@@ -54,37 +70,7 @@ class CheckoutService:
         quantities = self._normalize_items(request)
 
         async with self.db.begin():
-            products = await self.product_repository.get_products_by_ids_for_update(
-                list(quantities.keys())
-            )
-            products_by_id = {product.id: product for product in products}
-            self._validate_products(quantities, products_by_id)
-
-            currency = self._resolve_currency(products)
-            subtotal = self._calculate_subtotal(quantities, products_by_id)
-
-            coupon = await self._get_valid_coupon(request.coupon_code)
-            discount_total = self._calculate_discount(coupon, subtotal)
-
-            settings = await self.store_settings_repository.get_store_settings()
-            if settings is None:
-                raise CheckoutError(
-                    status_code=404,
-                    code="store_settings_not_found",
-                    message="Store settings not found."
-                )
-            
-            shipping_total = self._calculate_shipping(
-                subtotal=subtotal,
-                discount_total=discount_total,
-                flat_shipping_fee=settings.flat_shipping_fee,
-                free_shipping_threshold=settings.free_shipping_threshold,
-            )
-
-            tax_total = Decimal("0.00")
-            grand_total = self._money(
-                subtotal - discount_total + shipping_total + tax_total
-            )
+            calculation = await self._calculate_checkout(request, lock_rows=True)
 
             order = Order(
                 order_number=self._generate_order_number(),
@@ -92,65 +78,51 @@ class CheckoutService:
                 customer_email=str(request.customer_email),
                 customer_name=request.shipping_address.full_name,
                 shipping_address=request.shipping_address.model_dump(),
-                subtotal=subtotal,
-                discount_total=discount_total,
-                shipping_total=shipping_total,
-                tax_total=tax_total,
-                grand_total=grand_total,
-                currency=currency,
-                coupon_code=coupon.code if coupon is not None else None,
+                subtotal=calculation.subtotal,
+                discount_total=calculation.discount_total,
+                shipping_total=calculation.shipping_total,
+                tax_total=calculation.tax_total,
+                grand_total=calculation.grand_total,
+                currency=calculation.currency,
+                coupon_code=calculation.coupon.code if calculation.coupon is not None else None,
                 payment_status="unpaid",
                 order_status="pending",
-                placed_at=None
+                placed_at=None,
             )
 
             await self.order_repository.add_order(order)
 
             order_items: list[OrderItem] = []
-            response_items: list[CheckoutItemResponse] = []
 
-            for product_id, quantity in quantities.items():
-                product = products_by_id[product_id]
-                line_total = self._money(product.price * quantity)
-
-                product.stock_quantity -= quantity
+            for item in calculation.items:
+                product = calculation.products_by_id[item.product_id]
+                product.stock_quantity -= item.quantity
 
                 order_items.append(
                     OrderItem(
                         order_id=order.id,
                         product_id=product.id,
-                        product_name=product.name,
-                        product_sku=product.sku,
+                        product_name=item.product_name,
+                        product_sku=item.product_sku,
                         product_unit=product.unit,
-                        quantity=quantity,
-                        unit_price=product.price,
-                        line_total=line_total    
+                        quantity=item.quantity,
+                        unit_price=item.unit_price,
+                        line_total=item.line_total,
                     )
                 )
 
-                response_items.append(
-                    CheckoutItemResponse(
-                        product_id=product.id,
-                        product_name=product.name,
-                        product_sku=product.sku,
-                        quantity=quantity,
-                        unit_price=product.price,
-                        line_total=line_total
-                    )
-                )
-            
             await self.order_repository.add_order_items(order_items)
 
-            for product_id, quantity in quantities.items():
+            for product_id, quantity in calculation.quantities.items():
                 await self.inventory_service.record_order_purchase(
-                    product=products_by_id[product_id],
+                    product=calculation.products_by_id[product_id],
                     order_id=order.id,
-                    quantity=quantity
+                    quantity=quantity,
                 )
-            
-            if coupon is not None:
-                coupon.used_count += 1
-            
+
+            if calculation.coupon is not None:
+                calculation.coupon.used_count += 1
+
         return CheckoutResponse(
             order_id=order.id,
             order_number=order.order_number,
@@ -162,10 +134,95 @@ class CheckoutService:
             shipping_total=order.shipping_total,
             tax_total=order.tax_total,
             grand_total=order.grand_total,
-            items=response_items
+            items=calculation.items,
         )
     
-    
+    async def preview(self, request: CheckoutResponse) -> CheckoutPreviewResponse:
+        calculation = await self._calculate_checkout(request, lock_rows=False)
+        return CheckoutPreviewResponse(
+            currency=calculation.currency,
+            subtotal=calculation.subtotal,
+            discount_total=calculation.discount_total,
+            shipping_total=calculation.shipping_total,
+            tax_total=calculation.tax_total,
+            grand_total=calculation.grand_total,
+            items=calculation.items,
+        )
+
+
+    async def _calculate_checkout(
+        self,
+        request: CheckoutRequest,
+        *,
+        lock_rows: bool,
+    ) -> CheckoutCalculation:
+        quantities = self._normalize_items(request)
+
+        if lock_rows:
+            products = await self.product_repository.get_products_by_ids_for_update(
+                list(quantities.keys())
+            )
+        else:
+            products = await self.product_repository.get_products_by_ids(
+                list(quantities.keys())
+            )
+
+        products_by_id = {product.id: product for product in products}
+        self._validate_products(quantities, products_by_id)
+
+        currency = self._resolve_currency(products)
+        subtotal = self._calculate_subtotal(quantities, products_by_id)
+
+        coupon = await self._get_valid_coupon(
+            request.coupon_code,
+            lock_row=lock_rows,
+        )
+        discount_total = self._calculate_discount(coupon, subtotal)
+
+        settings = await self.store_settings_repository.get_store_settings()
+        if settings is None:
+            raise CheckoutError(
+                status_code=404,
+                code="store_settings_not_found",
+                message="Store settings not found.",
+            )
+
+        shipping_total = self._calculate_shipping(
+            subtotal=subtotal,
+            discount_total=discount_total,
+            flat_shipping_fee=settings.flat_shipping_fee,
+            free_shipping_threshold=settings.free_shipping_threshold,
+        )
+
+        tax_total = Decimal("0.00")
+        grand_total = self._money(subtotal - discount_total + shipping_total + tax_total)
+
+        response_items = [
+            CheckoutItemResponse(
+                product_id=product.id,
+                product_name=product.name,
+                product_sku=product.sku,
+                quantity=quantities[product.id],
+                unit_price=product.price,
+                line_total=self._money(product.price * quantities[product.id]),
+            )
+            for product in products
+        ]
+
+        return CheckoutCalculation(
+            currency=currency,
+            subtotal=subtotal,
+            discount_total=discount_total,
+            shipping_total=shipping_total,
+            tax_total=tax_total,
+            grand_total=grand_total,
+            items=response_items,
+            products_by_id=products_by_id,
+            quantities=quantities,
+            coupon=coupon,
+        )
+
+
     def _normalize_items(self, request: CheckoutRequest) -> dict[UUID, int]:
         quantities: dict[UUID, int] = {}
 
@@ -240,11 +297,19 @@ class CheckoutService:
         
         return self._money(subtotal)
     
-    async def _get_valid_coupon(self, coupon_code: str | None) -> Coupon | None:
+    async def _get_valid_coupon(
+        self,
+        coupon_code: str | None,
+        *,
+        lock_row: bool,
+    ) -> Coupon | None:
         if coupon_code is None:
             return None
-        
-        coupon = await self.coupon_repository.get_coupon_by_code_for_update(coupon_code)
+
+        if lock_row:
+            coupon = await self.coupon_repository.get_coupon_by_code_for_update(coupon_code)
+        else:
+            coupon = await self.coupon_repository.get_coupon_by_code(coupon_code)
 
         if coupon is None:
             raise CheckoutError(

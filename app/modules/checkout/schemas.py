@@ -61,3 +61,12 @@ class CheckoutResponse(BaseModel):
     tax_total: Decimal = Field(decimal_places=2)
     grand_total: Decimal = Field(decimal_places=2)
     items: list[CheckoutItemResponse]
+
+class CheckoutPreviewResponse(BaseModel):
+    currency: str
+    subtotal: Decimal = Field(decimal_places=2)
+    discount_total: Decimal = Field(decimal_places=2)
+    shipping_total: Decimal = Field(decimal_places=2)
+    tax_total: Decimal = Field(decimal_places=2)
+    grand_total: Decimal = Field(decimal_places=2)
+    items: list[CheckoutItemResponse]
