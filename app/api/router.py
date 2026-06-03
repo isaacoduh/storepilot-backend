@@ -1,5 +1,8 @@
 from fastapi import APIRouter
 
+from app.api.v1.admin_categories import router as admin_categories_router
+from app.api.v1.admin_orders import router as admin_orders_router
+from app.api.v1.admin_products import router as admin_products_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.health import router as health_router
 from app.api.v1.products import router as products_router
@@ -21,3 +24,6 @@ api_router.include_router(store_settings_router, prefix="/v1")
 api_router.include_router(checkout_router, prefix="/v1")
 api_router.include_router(orders_router, prefix="/v1")
 api_router.include_router(webhooks_router, prefix="/v1")
+api_router.include_router(admin_products_router, prefix="/v1")
+api_router.include_router(admin_categories_router, prefix="/v1")
+api_router.include_router(admin_orders_router, prefix="/v1")

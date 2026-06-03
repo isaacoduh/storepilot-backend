@@ -63,6 +63,17 @@ class PaymentService:
             
             self._validate_order_can_create_session(order)
 
+            if (
+                order.payment_status == "unpaid"
+                and order.order_status == "pending"
+                and order.stripe_checkout_session_id is not None
+            ):
+                raise PaymentError(
+                    409,
+                    "duplicate_checkout_session",
+                    "A Stripe Checkout Session already exists for this unpaid order.",
+                )
+
             line_items = build_stripe_line_items(order)
             
             if not line_items:

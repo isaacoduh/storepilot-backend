@@ -51,3 +51,24 @@ class InventoryService:
         await self.db.flush()
 
         return movement
+
+    async def record_manual_adjustment(
+        self,
+        *,
+        product: Product,
+        quantity_delta: int,
+        reason: str,
+    ) -> InventoryMovement:
+        movement = InventoryMovement(
+            product_id=product.id,
+            order_id=None,
+            movement_type="manual_adjustment",
+            quantity_delta=quantity_delta,
+            stock_after=product.stock_quantity,
+            reason=reason,
+        )
+
+        self.db.add(movement)
+        await self.db.flush()
+
+        return movement

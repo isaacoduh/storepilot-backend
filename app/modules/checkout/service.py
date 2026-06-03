@@ -137,7 +137,7 @@ class CheckoutService:
             items=calculation.items,
         )
     
-    async def preview(self, request: CheckoutResponse) -> CheckoutPreviewResponse:
+    async def preview(self, request: CheckoutRequest) -> CheckoutPreviewResponse:
         calculation = await self._calculate_checkout(request, lock_rows=False)
         return CheckoutPreviewResponse(
             currency=calculation.currency,
