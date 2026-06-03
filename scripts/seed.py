@@ -10,6 +10,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.modules.categories.models import Category
 from app.modules.products.models import Product
@@ -25,6 +26,14 @@ STORE_SETTINGS = {
     "currency": "USD",
     "flat_shipping_fee": Decimal("4.99"),
     "free_shipping_threshold": Decimal("75.00"),
+}
+
+ADMIN_USER = {
+    "email": "admin@storepilot.dev",
+    "full_name": "StorePilot Admin",
+    "phone": None,
+    "role": "admin",
+    "is_active": True,
 }
 
 CATEGORIES = [
@@ -430,6 +439,28 @@ async def seed_users(session) -> None:
         await session.execute(statement)
 
 
+async def seed_admin_user(session) -> None:
+    admin_password_hash = hash_password("changeme123")
+    statement = (
+        insert(User)
+        .values(
+            **ADMIN_USER,
+            password_hash=admin_password_hash,
+        )
+        .on_conflict_do_update(
+            index_elements=[User.email],
+            set_={
+                "full_name": ADMIN_USER["full_name"],
+                "phone": ADMIN_USER["phone"],
+                "password_hash": admin_password_hash,
+                "role": ADMIN_USER["role"],
+                "is_active": ADMIN_USER["is_active"],
+            },
+        )
+    )
+    await session.execute(statement)
+
+
 async def seed_store_settings(session) -> None:
     existing_settings_id = await session.scalar(select(StoreSettings.id))
 
@@ -449,12 +480,14 @@ async def seed() -> None:
         category_ids = await seed_categories(session)
         await seed_products(session, category_ids)
         await seed_users(session)
+        await seed_admin_user(session)
         await seed_store_settings(session)
         await session.commit()
 
     print(f"Seeded {len(CATEGORIES)} categories.")
     print(f"Seeded {len(PRODUCTS)} products.")
     print(f"Seeded {len(USERS)} users.")
+    print("Seeded admin user: admin@storepilot.dev / changeme123")
     print("Seeded store settings.")
 
 

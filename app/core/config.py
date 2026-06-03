@@ -29,5 +29,9 @@ class Settings(BaseSettings):
     stripe_cancel_url: str = "http://localhost:3000/cart"
     stripe_checkout_expires_minutes: int = 30
 
+    auth_secret_key: str = "dev-change-me"
+    auth_algorithm: str = "HS256"
+    auth_access_token_expire_minutes: int = 60
+
 
 settings = Settings()
